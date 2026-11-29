@@ -1,11 +1,11 @@
-import base64
 import datetime as dt
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
+from daily_ui import render_daily
+from logo_data import LOGO_B64
 from processing import (
     COL_BUCKET,
     COL_STATUS,
@@ -23,12 +23,11 @@ from processing import (
     write_workbook,
 )
 
-LOGO_PATH = Path(__file__).parent / "assets" / "logo.png"
 PURPLE, GREEN = "#4F008C", "#00C48C"
 
-st.set_page_config(page_title="تحديث شيت Ejadah", page_icon=str(LOGO_PATH), layout="wide")
+st.set_page_config(page_title="تحديث شيت Ejadah", page_icon="📊", layout="wide")
 
-_logo_b64 = base64.b64encode(LOGO_PATH.read_bytes()).decode()
+_logo_b64 = LOGO_B64
 st.markdown(
     f"""
 <style>
@@ -69,13 +68,24 @@ hr {{border-color: {GREEN} !important; opacity: .4;}}
 <div class="hero">
   <img src="data:image/png;base64,{_logo_b64}" alt="STC Bank">
   <div>
-    <h1>تحديث محفظة STC Bank</h1>
+    <h1>تحديث شيت Ejadah اليومي</h1>
     <p>ارفع الملفين، راجع النتيجة، ونزّل الشيت المحدّث</p>
   </div>
 </div>
 """,
     unsafe_allow_html=True,
 )
+
+
+mode = st.radio(
+    "اختار نوع الشغل",
+    ["تحديث المحفظة", "التقرير اليومي"],
+    horizontal=True,
+    key="mode",
+)
+if mode == "التقرير اليومي":
+    render_daily()
+    st.stop()
 
 
 @st.cache_data(show_spinner="بقرا الملف...")
