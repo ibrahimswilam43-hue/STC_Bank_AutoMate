@@ -15,6 +15,7 @@ from daily_report import (
     clean_text,
     data_only_xlsx,
     patch_report,
+    read_followup_claims,
     read_followup_last_note,
     read_portfolio,
     read_report_data,
@@ -30,6 +31,11 @@ def _portfolio(b):
 @st.cache_data(show_spinner="بقرا ملف النشاط...")
 def _notes(b):
     return read_followup_last_note(b)
+
+
+@st.cache_data(show_spinner="بقرا الحسابات اللي ليها نشاط...")
+def _claims(b):
+    return read_followup_claims(b)
 
 
 @st.cache_data(show_spinner="بقرا شيت data...")
@@ -69,6 +75,7 @@ def render_daily():
         st.error(str(err))
         return
     N = _notes(follow_f.getvalue())
+    A = _claims(follow_f.getvalue())
 
     # ---------- جدول ترجمة Sub State
     st.markdown("**ترجمة Sub State → feedback** (عدّل أو ضيف صفوف لو في قيمة جديدة)")
@@ -86,22 +93,23 @@ def render_daily():
         options=options,
         default=[o for o in DEFAULT_REACHED if o in options],
         key="d_reached",
-        help="بيتحسب على الـ feedback الأصلي من Sub State (قبل ما حالة المعالجة تحوّله لـ Paid / Processing fee paid / Partial payment).",
+        help="بيتحسب على الـ feedback النهائي، بعد تعديل حالة المعالجة (Paid / Processing fee paid / Partial payment) وبعد under progress.",
     )
 
     st.divider()
     for f in reports:
         b = f.getvalue()
         data = _report(b)
-        new, stats = build_new_columns(data, P, N, mapping, run_date, reached)
+        new, stats = build_new_columns(data, P, N, mapping, run_date, reached, A)
         ptype = clean_text(data["نوع المحفظة-التمويل"].iloc[0]) if "نوع المحفظة-التمويل" in data else ""
         st.markdown(f"### {ptype or f.name}")
-        k = st.columns(6)
+        k = st.columns(7)
         k[0].metric("الحسابات", stats["rows"])
         k[1].metric("مش في المحفظة الكاملة", stats["not_in_portfolio"], help="feedback = under progress")
         k[2].metric("من غير بيانات تحديث", stats["no_update_data"], help="موجودين في المحفظة بس New_DPD أو الحالة فاضيين")
         k[3].metric("نوت اتكتب تلقائي", stats["notes_filled"])
         k[4].metric("PTP/Broken بدون تاريخ", stats["pr_without_date"], help="اتساب الـ feedback زي ما هو ومن غير promise date")
+        k[6].metric("اتحوّلوا under progress (مالهمش نشاط)", stats["forced_progress"], help="مش في ملف النشاط ومفيهمش معالج ولا مسدد أقل من القسط")
         k[5].metric("تم الوصول", stats["reached"], f"{stats['reached'] / max(stats['rows'], 1):.0%}", delta_color="off")
 
         l, r = st.columns(2)

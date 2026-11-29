@@ -128,6 +128,12 @@ def read_followup_last_note(b: bytes) -> pd.Series:
     return df.groupby("_key")["Notes"].last()
 
 
+def read_followup_claims(b: bytes) -> set:
+    """كل الحسابات اللي ليها أي نشاط في الملف (Claim)، حتى لو من غير ملاحظة."""
+    df = pd.read_excel(io.BytesIO(b), usecols=["Claim"])
+    return set(df["Claim"].map(norm_key).dropna())
+
+
 # ---------------------------------------------------------------- الحساب
 def unmapped_substates(portfolios: pd.DataFrame, mapping: dict) -> list[str]:
     """Sub State اللي مش إنجليزي معروف ومش في الـ mapping — عشان نعرضها للمراجعة."""
@@ -145,7 +151,7 @@ def all_feedback_states(P: pd.DataFrame, mapping: dict) -> list[str]:
     return sorted(v for v in vals if v)
 
 
-def build_new_columns(data: pd.DataFrame, P: pd.DataFrame, notes: pd.Series, mapping: dict, today: date, reached_states=None):
+def build_new_columns(data: pd.DataFrame, P: pd.DataFrame, notes: pd.Series, mapping: dict, today: date, reached_states=None, activity_keys=None):
     """يرجّع (DataFrame بالأعمدة الثمانية بنفس ترتيب data, إحصائيات)."""
     today_ts = pd.Timestamp(today).normalize()
     k = data["_key"]
@@ -171,13 +177,18 @@ def build_new_columns(data: pd.DataFrame, P: pd.DataFrame, notes: pd.Series, map
     fb = sub.map(lambda v: mapping.get(v, v) if v else None)
     fb[~in_p | fb.isna()] = FB_PROGRESS
 
-    # --- حالة الوصول: من الـ feedback الأصلي (قبل ما حالة المعالجة تعدله)، زي ما في تقاريرك
-    reached_set = set(DEFAULT_REACHED if reached_states is None else reached_states)
-    reach = pd.Series(np.where(fb.isin(reached_set), REACHED, NOT_REACHED), index=data.index)
-
-    # --- 3) تعديل حسب حالة المعالجة
+    # --- 3) حالة المعالجة: معالج / مسدد أقل من القسط
     done = status == "معالج"
     partial = status == "مسدد اقل من قيمة القسط"
+    processed = done | partial
+
+    # حساب مالوش أي نشاط في ملف النشاط ومفيهوش معالجة ولا مسدد أقل = under progress حتى لو له feedback
+    act = set(notes.index) if activity_keys is None else set(activity_keys)
+    has_activity = k.isin(act)
+    forced = ~has_activity & ~processed & (fb != FB_PROGRESS)
+    fb[~has_activity & ~processed] = FB_PROGRESS
+
+    # بعد كده نظبط الـ feedback حسب المعالجة
     fb[done & (bucket == "Current")] = FB_PAID
     fb[done & (bucket != "Current")] = FB_PFP
     fb[partial] = FB_PARTIAL
@@ -200,6 +211,10 @@ def build_new_columns(data: pd.DataFrame, P: pd.DataFrame, notes: pd.Series, map
     fb[has & (cand < today_ts)] = FB_BP
     fb[has & (cand >= today_ts)] = FB_PTP
 
+    # --- حالة الوصول: على الـ feedback النهائي (بعد النشاط والمعالجة وتصنيف PTP / Broken Promise)
+    reached_set = set(DEFAULT_REACHED if reached_states is None else reached_states)
+    reach = pd.Series(np.where(fb.isin(reached_set), REACHED, NOT_REACHED), index=data.index)
+
     out["feedback"] = fb
     out["New_DPD"] = new_dpd
     out["New_overdue"] = new_od
@@ -218,6 +233,7 @@ def build_new_columns(data: pd.DataFrame, P: pd.DataFrame, notes: pd.Series, map
         "notes_filled": int(need_note.sum()),
         "no_note_left": int(last_note.isna().sum()),
         "reached": int((reach == REACHED).sum()),
+        "forced_progress": int(forced.sum()),
     }
     return out, stats
 
